@@ -18,3 +18,12 @@ numpy==2.4.3
 torch==2.11.0
 python-dotenv==1.2.2
 PyAutoGUI==0.9.54
+librosa==0.11.0
+matplotlib==3.10.8
+pandas==3.0.1
+scikit-learn==1.8.0
+seaborn==0.13.2
+tensorflow==2.20.0
+PyAudio==0.2.14
+soundfile==0.13.1
+pydub==0.25.1

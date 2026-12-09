@@ -41,5 +41,17 @@ This is an advanced AI chatbot inspired by Jarvis from Iron Man. It uses speech 
   - you can also say "switch to conversation mode" or "switch to command mode"
 - Say "Exit" to quit.
 
+## Emotion Detector
+
+The `emotion_detector.py` module trains a 1D CNN on RAVDESS emotion audio files.
+
+1. Install ML dependencies: `pip install -r requirements.txt`
+2. Download RAVDESS and place `Actor_01` through `Actor_24` under `Audio_Song_Actors_01-24/`
+3. Train: `python emotion_detector.py train --dataset Audio_Song_Actors_01-24 --epochs 200`
+4. Predict: `python emotion_detector.py predict --folder TestFiles`
+5. Record and predict: `python emotion_detector.py record --duration 0.5`
+
+Training creates `best_initial_model.hdf5`, `classes.npy`, `feature_mean.npy`, and `feature_std.npy`. The three NumPy feature files are required for prediction; the model files should be distributed through Git LFS or GitHub Releases if they exceed repository size limits.
+
 ## Note
 For system commands, ensure permissions. For advanced AI, it searches unknown queries via conversational fallback using OpenAI.

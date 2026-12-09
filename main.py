@@ -25,6 +25,7 @@ import pytesseract
 from PIL import Image
 import cv2
 import yfinance as yf
+import threading
 
 engine = pyttsx3.init()
 # select female voice (Zira) on Windows
@@ -56,8 +57,6 @@ try:
         if dev['max_input_channels'] > 0:
             print(f"{idx}: {dev['name']} (input)")
     print("Default device:", sd.default.device)
-    sd.default.device = (1, 3)  # input=Microphone Array, output=Speaker
-    print("Set sd.default.device to", sd.default.device)
 except Exception as e:
     print("Could not query sounddevice devices:", e)
 
@@ -158,6 +157,10 @@ def setup_ui():
 def add_to_interface(sender, text):
     if chat_box is None:
         return
+    if threading.current_thread() is not threading.main_thread():
+        if root is not None:
+            root.after(0, lambda: add_to_interface(sender, text))
+        return
     chat_box.config(state="normal")
     if sender == "User":
         chat_box.insert(tk.END, f"{sender}: {text}\n", "user")
@@ -169,6 +172,10 @@ def add_to_interface(sender, text):
     chat_box.yview(tk.END)
 
 def speak(text):
+    if threading.current_thread() is not threading.main_thread():
+        if root is not None:
+            root.after(0, lambda: speak(text))
+        return
     if chat_box is not None:
         add_to_interface("Tommy", text)
     engine.say(text)
@@ -186,8 +193,10 @@ def on_voice_button():
                     if root:
                         root.quit()
                     return
-                process_command(command)
-        import threading
+                if root is not None:
+                    root.after(0, lambda: process_command(command))
+                else:
+                    process_command(command)
         threading.Thread(target=listen_and_process, daemon=True).start()
     except Exception as e:
         print("Voice button error:", e)
@@ -254,10 +263,10 @@ def gpt_search(query):
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         return "OpenAI API key not set (OPENAI_API_KEY)."
-    openai.api_key = api_key
     try:
+        client = openai.OpenAI(api_key=api_key)
         prompt = f"Summarize briefly the best answer for this question: {query}"
-        response = openai.ChatCompletion.create(
+        response = client.chat.completions.create(
             model="gpt-4o-mini",
             messages=[
                 {"role": "system", "content": "You are a helpful assistant."},
@@ -283,10 +292,10 @@ def gpt_chat(user_message):
     if not api_key:
         return "OpenAI API key not set. Set OPENAI_API_KEY to enable conversational mode."
 
-    openai.api_key = api_key
     conversation_history.append({"role": "user", "content": user_message})
     try:
-        response = openai.ChatCompletion.create(
+        client = openai.OpenAI(api_key=api_key)
+        response = client.chat.completions.create(
             model="gpt-4o-mini",
             messages=conversation_history,
             max_tokens=350,
@@ -599,12 +608,12 @@ def process_command(command):
             query = query.replace(token, "")
         query = query.strip()
         if query:
-            os.system(f"start https://www.google.com/search?q={query}")
+            os.startfile(f"https://www.google.com/search?q={query}")
             speak(f"Searching for {query}")
         else:
             speak("What do you want to search for?")
     elif any(word in command for word in ["play music", "music bajao", "গান চালাও", "म्यूजिक चलाओ"]):
-        os.system("start C:\\Users\\YourUser\\Music")
+        os.startfile(os.path.expanduser("~/Music"))
         speak("Playing music")
     elif command.startswith("start ") or command.startswith("open "):
         target = command.replace("start", "").replace("open", "").strip()
@@ -616,13 +625,14 @@ def process_command(command):
             speak("Opening Calculator")
         else:
             speak(f"Attempting to start {target}")
-            os.system(f"start {target}")
+            if target:
+                os.startfile(target)
     elif "shutdown" in command:
         speak("Shutting down the system")
-        os.system("shutdown /s /t 1")
+        subprocess.run(["shutdown", "/s", "/t", "1"], check=False)
     elif "restart" in command:
         speak("Restarting the system")
-        os.system("shutdown /r /t 1")
+        subprocess.run(["shutdown", "/r", "/t", "1"], check=False)
     elif "weather" in command:
         city = command.replace("weather", "").replace("in", "").strip()
         if city:
@@ -697,7 +707,7 @@ def process_command(command):
             speak("No internet right now. I can answer small local questions or run commands, otherwise connect for full AI results.")
         else:
             speak("I couldn't understand that locally. Searching Google now.")
-            os.system(f"start https://www.google.com/search?q={command}")
+            os.startfile(f"https://www.google.com/search?q={command}")
 
 def main():
     root = setup_ui()

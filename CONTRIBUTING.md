@@ -74,7 +74,7 @@ git checkout -b feature/your-feature-name
 
 ## Team Members
 
-- Sanjib Karan (Project Lead)
+- Soumyadip karan (Project Lead)
 - 4 additional team members
 
 ## Questions?
