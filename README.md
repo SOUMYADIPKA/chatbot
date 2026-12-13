@@ -11,6 +11,7 @@ This is an advanced AI chatbot inspired by Jarvis from Iron Man. It uses speech 
 - Smart screen automation: mouse/keyboard control, auto form filling, WhatsApp messaging, screenshot with OCR analysis
 - Real-time data: weather, news, stock prices, cryptocurrency prices
 - Local conversation fallback using spaCy; no paid AI API calls
+- Optional Anthropic Claude conversation mode
 - No-key online weather (Open-Meteo) and news headlines (BBC World RSS)
 - Free/community data sources for stock and cryptocurrency lookups
 - GUI interface with chat display and controls (Send, Text, Voice, Conversation/Command Mode)
@@ -35,9 +36,18 @@ This is an advanced AI chatbot inspired by Jarvis from Iron Man. It uses speech 
 - Stock lookup uses the community-maintained `yfinance` package; it is not an official Yahoo Finance API and availability or terms may change.
 - Cryptocurrency lookup uses CoinGecko's public endpoint, which may be rate-limited.
 - Search results use the `googlesearch-python` package, not an official Google Search API.
-- General chat uses local spaCy rules. It does not call OpenAI or another paid generative AI API.
+- General chat uses local spaCy rules unless Anthropic Claude is configured.
 
 Free endpoints have usage limits and are not guaranteed production services. Check each provider's current terms before commercial deployment.
+
+## Anthropic Claude API
+
+1. Copy `.env.example` to `.env`.
+2. Set `ANTHROPIC_API_KEY` to your Anthropic API key.
+3. Optionally set `ANTHROPIC_MODEL` and `ANTHROPIC_MAX_TOKENS`.
+4. Install dependencies and run `python main.py`.
+
+Use **Conversation Mode** to ask Claude questions. If no key is configured or the API fails, the chatbot falls back to its local spaCy responses and clearly reports that Claude is unavailable.
 
 ## Usage
 - Speak commands in English, Hindi and Bengali:

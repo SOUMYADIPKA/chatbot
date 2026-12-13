@@ -26,6 +26,10 @@ import cv2
 import yfinance as yf
 import threading
 from free_services import get_news, get_weather
+from dotenv import load_dotenv
+from claude_service import ask_claude
+
+load_dotenv()
 
 engine = pyttsx3.init()
 # select female voice (Zira) on Windows
@@ -74,6 +78,7 @@ root = None
 chat_box = None
 user_mode = "command"  # default mode: command-based
 connectivity_mode = "auto"  # auto, online, offline
+conversation_history = []
 
 def setup_ui():
     global root, chat_box
@@ -433,7 +438,7 @@ def learn_command(trigger, response):
 
 
 def process_command(command):
-    global user_mode
+    global user_mode, conversation_history
 
     if "switch to conversation mode" in command or "conversation mode" in command:
         set_mode("conversation")
@@ -453,8 +458,20 @@ def process_command(command):
         if offline_response:
             speak(offline_response)
             return
-        # Final fallback message
-        speak("I couldn't answer that directly in conversation mode. Try command mode for system operations.")
+
+        claude_response = ask_claude(command, history=conversation_history)
+        if claude_response and not claude_response.startswith(("Claude API key is not configured.",
+                                                               "The Anthropic package is not installed.",
+                                                               "Claude API error:",
+                                                               "Claude returned an empty response.")):
+            conversation_history.append({"role": "user", "content": command})
+            conversation_history.append({"role": "assistant", "content": claude_response})
+            conversation_history = conversation_history[-12:]
+            speak(claude_response)
+            return
+
+        # Final local fallback when Claude is unavailable or no key is configured.
+        speak("I couldn't answer that directly. Claude is unavailable; add ANTHROPIC_API_KEY to .env or try command mode.")
         return
 
     doc = nlp(command)
