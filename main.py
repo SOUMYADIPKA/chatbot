@@ -8,7 +8,6 @@ import spacy
 import langdetect
 import whisper
 import numpy as np
-import openai
 from bs4 import BeautifulSoup
 from googlesearch import search as googlesearch_query
 import tkinter as tk
@@ -26,6 +25,7 @@ from PIL import Image
 import cv2
 import yfinance as yf
 import threading
+from free_services import get_news, get_weather
 
 engine = pyttsx3.init()
 # select female voice (Zira) on Windows
@@ -254,60 +254,6 @@ def google_search(query, limit=3):
     return results
 
 
-conversation_history = [
-    {"role": "system", "content": "You are a helpful AI assistant that can answer questions conversationally, run automation commands, and persist context for follow-up interactions."}
-]
-
-
-def gpt_search(query):
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        return "OpenAI API key not set (OPENAI_API_KEY)."
-    try:
-        client = openai.OpenAI(api_key=api_key)
-        prompt = f"Summarize briefly the best answer for this question: {query}"
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system", "content": "You are a helpful assistant."},
-                {"role": "user", "content": prompt},
-            ],
-            max_tokens=300,
-            temperature=0.7,
-        )
-        return response.choices[0].message.content.strip()
-    except Exception as e:
-        return f"GPT search error: {e}"
-
-
-def gpt_chat(user_message):
-    # Respect connectivity mode setting
-    if connectivity_mode == "offline":
-        return None  # Force offline mode to use spaCy
-    
-    if connectivity_mode == "auto" and not is_internet_available():
-        return None  # No internet in auto mode, use spaCy fallback
-    
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        return "OpenAI API key not set. Set OPENAI_API_KEY to enable conversational mode."
-
-    conversation_history.append({"role": "user", "content": user_message})
-    try:
-        client = openai.OpenAI(api_key=api_key)
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=conversation_history,
-            max_tokens=350,
-            temperature=0.8,
-        )
-        assistant_text = response.choices[0].message.content.strip()
-        conversation_history.append({"role": "assistant", "content": assistant_text})
-        return assistant_text
-    except Exception as e:
-        return f"GPT conversational error: {e}"
-
-
 def is_internet_available():
     try:
         requests.get("https://www.google.com", timeout=3)
@@ -337,10 +283,8 @@ def update_ui_mode():
     mode_str = f"User: {user_mode.capitalize()} | Connectivity: {connectivity_mode.capitalize()}"
     
     # Update color based on network/API status
-    if is_internet_available() and os.getenv("OPENAI_API_KEY"):
-        root.status_label.config(text=mode_str + " | Online (OpenAI)", fg="#0A7D00")
-    elif is_internet_available():
-        root.status_label.config(text=mode_str + " | Online (No API)", fg="#A64700")
+    if is_internet_available():
+        root.status_label.config(text=mode_str + " | Online (free data)", fg="#0A7D00")
     else:
         root.status_label.config(text=mode_str + " | Offline (spaCy)", fg="#0074B8")
 
@@ -371,25 +315,15 @@ def spacy_chat(user_message):
 
 
 def compare_search(query):
-    speak("Searching Google and ChatGPT, please wait...")
+    speak("Searching Google, please wait...")
     google_results = google_search(query, limit=5)
-    gpt_results = gpt_search(query)
 
-    report = "--- Google Top URLs ---\n"
+    report = "--- Google Search Results ---\n"
     if google_results:
         for idx, url in enumerate(google_results, start=1):
             report += f"{idx}. {url}\n"
     else:
         report += "No Google results available.\n"
-
-    report += "\n--- ChatGPT Summary ---\n"
-    report += gpt_results + "\n"
-
-    report += "\n--- Recommendation ---\n"
-    if google_results and "OpenAI API key" not in gpt_results:
-        report += "Use ChatGPT summary for quick understanding, and follow Google links for deep details."
-    else:
-        report += "Use whatever result is available."  
 
     return report
 
@@ -467,44 +401,6 @@ def send_whatsapp_message(number, message):
         speak(f"Error sending WhatsApp message: {str(e)}")
 
 
-def get_weather(city):
-    api_key = os.getenv("OPENWEATHER_API_KEY")
-    if not api_key:
-        return "OpenWeather API key not set. Please set OPENWEATHER_API_KEY environment variable."
-    url = f"https://api.openweathermap.org/data/2.5/weather?q={city}&appid={api_key}&units=metric"
-    try:
-        response = requests.get(url)
-        data = response.json()
-        if response.status_code == 200:
-            temp = data['main']['temp']
-            desc = data['weather'][0]['description']
-            return f"Weather in {city}: {temp}°C, {desc}"
-        else:
-            return "Weather data not available"
-    except Exception as e:
-        return f"Weather API error: {str(e)}"
-
-
-def get_news():
-    api_key = os.getenv("NEWSAPI_KEY")
-    if not api_key:
-        return "NewsAPI key not set. Please set NEWSAPI_KEY environment variable."
-    url = f"https://newsapi.org/v2/top-headlines?country=us&apiKey={api_key}"
-    try:
-        response = requests.get(url)
-        data = response.json()
-        if response.status_code == 200:
-            articles = data['articles'][:3]  # Top 3
-            news = "Latest news:\n"
-            for article in articles:
-                news += f"- {article['title']}\n"
-            return news
-        else:
-            return "News not available"
-    except Exception as e:
-        return f"News API error: {str(e)}"
-
-
 def get_stock_price(symbol):
     try:
         stock = yf.Ticker(symbol)
@@ -551,15 +447,8 @@ def process_command(command):
         speak(learned)
         return
 
-    # In conversation mode, delegate to GPT/spacy fallback for general text
+    # Conversation mode uses the local spaCy fallback without paid API calls.
     if user_mode == "conversation":
-        # Try GPT first if internet is available
-        if connectivity_mode != "offline" and is_internet_available() and os.getenv("OPENAI_API_KEY"):
-            gpt_response = gpt_chat(command)
-            if gpt_response and not gpt_response.startswith("GPT conversational error"):
-                speak(gpt_response)
-                return
-        # Fallback to offline spaCy response
         offline_response = spacy_chat(command)
         if offline_response:
             speak(offline_response)
@@ -689,15 +578,6 @@ def process_command(command):
             filename = take_screenshot()
             speak(f"Screenshot saved as {filename}")
     else:
-        # Conversational fallback: hybrid offline/online
-        gpt_response = None
-        if os.getenv("OPENAI_API_KEY") and is_internet_available():
-            gpt_response = gpt_chat(command)
-
-        if gpt_response and not (gpt_response.startswith("GPT conversational error") or gpt_response.startswith("OpenAI API key not set")):
-            speak(gpt_response)
-            return
-
         offline_fallback = spacy_chat(command)
         if offline_fallback:
             speak(offline_fallback)

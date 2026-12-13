@@ -26,6 +26,12 @@ OPENAI_API_KEY
 
 # Database
 command_memory.db
+*.db
+
+# Generated training data and model artifacts
+emotion_training/
+*.npy
+*.h5
 
 # Logs
 *.log

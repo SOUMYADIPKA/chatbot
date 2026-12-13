@@ -12,10 +12,10 @@ import pyaudio
 import soundfile as sf
 import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import LabelEncoder
 from tensorflow.keras.callbacks import EarlyStopping, ModelCheckpoint
-from tensorflow.keras.layers import Conv1D, Dense, Dropout, Flatten, MaxPooling1D
+from tensorflow.keras.layers import Conv1D, Dense, Dropout, Flatten, Input, MaxPooling1D
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.utils import to_categorical
 
@@ -30,8 +30,14 @@ EMOTION_LABELS = {
     7: "disgust",
     8: "surprise",
 }
-MODEL_WEIGHTS = "best_initial_model.hdf5"
-MODEL_CLASSES = "classes.npy"
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_DATASET = os.path.join(PROJECT_DIR, "emotion_training")
+MODEL_WEIGHTS = os.path.join(PROJECT_DIR, "best_initial_model.weights.h5")
+MODEL_CLASSES = os.path.join(PROJECT_DIR, "classes.npy")
+MODEL_FEATURE_MEAN = os.path.join(PROJECT_DIR, "feature_mean.npy")
+MODEL_FEATURE_STD = os.path.join(PROJECT_DIR, "feature_std.npy")
+TRAINING_ACTORS = os.path.join(PROJECT_DIR, "training_actors.npy")
+TEST_ACTORS = os.path.join(PROJECT_DIR, "test_actors.npy")
 
 
 def extract_mel_spectrogram(path, duration=3.0, sr=44100, n_mels=128):
@@ -54,7 +60,10 @@ def extract_mel_spectrogram(path, duration=3.0, sr=44100, n_mels=128):
     return np.mean(mel_db, axis=0)
 
 
-def load_ravdess_dataframe(dataset_folder="Audio_Song_Actors_01-24"):
+def load_ravdess_dataframe(dataset_folder=DEFAULT_DATASET):
+    if not os.path.isabs(dataset_folder):
+        dataset_folder = os.path.join(PROJECT_DIR, dataset_folder)
+
     rows = []
     for path in glob.glob(os.path.join(dataset_folder, "Actor_*", "*.wav")):
         filename = os.path.basename(path)
@@ -80,9 +89,10 @@ def load_ravdess_dataframe(dataset_folder="Audio_Song_Actors_01-24"):
     return pd.DataFrame(rows)
 
 
-def build_classifier(input_width, learning_rate=0.001, num_classes=6):
+def build_classifier(input_width, learning_rate=0.001, num_classes=8):
     model = Sequential([
-        Conv1D(64, kernel_size=10, activation="relu", input_shape=(input_width, 1)),
+        Input(shape=(input_width, 1)),
+        Conv1D(64, kernel_size=10, activation="relu") ,
         Conv1D(128, kernel_size=10, activation="relu"),
         MaxPooling1D(pool_size=6),
         Dropout(0.4),
@@ -102,7 +112,7 @@ def build_classifier(input_width, learning_rate=0.001, num_classes=6):
     return model
 
 
-def train(dataset_folder="Audio_Song_Actors_01-24", epochs=200, batch_size=32):
+def train(dataset_folder=DEFAULT_DATASET, epochs=200, batch_size=32):
     dataframe = load_ravdess_dataframe(dataset_folder)
 
     features = np.vstack([
@@ -115,24 +125,20 @@ def train(dataset_folder="Audio_Song_Actors_01-24", epochs=200, batch_size=32):
     encoded_labels = label_encoder.fit_transform(labels)
     labels_categorical = to_categorical(encoded_labels)
 
-    np.save(MODEL_CLASSES, label_encoder.classes_)
+    actor_ids = dataframe["actor"].to_numpy()
+    splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+    train_indices, test_indices = next(splitter.split(features, labels_categorical, groups=actor_ids))
 
-    x_train, x_test, y_train, y_test = train_test_split(
-        features,
-        labels_categorical,
-        test_size=0.2,
-        random_state=42,
-        stratify=encoded_labels,
-    )
+    x_train = features[train_indices]
+    x_test = features[test_indices]
+    y_train = labels_categorical[train_indices]
+    y_test = labels_categorical[test_indices]
 
     mean = np.mean(x_train, axis=0)
     std = np.std(x_train, axis=0)
     std[std == 0] = 1.0
     x_train = ((x_train - mean) / std)[..., np.newaxis]
     x_test = ((x_test - mean) / std)[..., np.newaxis]
-
-    np.save("feature_mean.npy", mean)
-    np.save("feature_std.npy", std)
 
     model = build_classifier(x_train.shape[1], num_classes=len(label_encoder.classes_))
     checkpoint = ModelCheckpoint(
@@ -171,6 +177,18 @@ def train(dataset_folder="Audio_Song_Actors_01-24", epochs=200, batch_size=32):
     print(confusion_matrix(actual, predictions))
 
     model.save_weights(MODEL_WEIGHTS)
+
+    if not os.path.isfile(MODEL_WEIGHTS):
+        raise RuntimeError("Training completed but model weights were not saved.")
+
+    np.save(MODEL_CLASSES, label_encoder.classes_)
+    np.save(MODEL_FEATURE_MEAN, mean)
+    np.save(MODEL_FEATURE_STD, std)
+    np.save(TRAINING_ACTORS, actor_ids[train_indices])
+    np.save(TEST_ACTORS, actor_ids[test_indices])
+
+    print(f"Training actors: {np.unique(actor_ids[train_indices]).tolist()}")
+    print(f"Test actors: {np.unique(actor_ids[test_indices]).tolist()}")
     return model, history
 
 
@@ -179,20 +197,24 @@ def predict(audio_folder="TestFiles", get_only_last=False, wait_for_filename="",
         deadline = time.time() + 30
         while not os.path.exists(wait_for_filename) and time.time() < deadline:
             time.sleep(0.001)
-        files = glob.glob(os.path.join(audio_folder, "*"))
+        files = [
+            path for path in glob.glob(os.path.join(audio_folder, "*.wav"))
+            if os.path.isfile(path)
+        ]
         if not files:
-            raise FileNotFoundError(f"No files found in '{audio_folder}'.")
+            raise FileNotFoundError(f"No WAV files found in '{audio_folder}'.")
         paths = [max(files, key=os.path.getctime)]
     else:
-        paths = glob.glob(os.path.join(audio_folder, "*"))
+        paths = glob.glob(os.path.join(audio_folder, "*.wav"))
 
+    paths = [path for path in paths if os.path.isfile(path) and path.lower().endswith(".wav")]
     if not paths:
-        raise FileNotFoundError(f"No audio files found in '{audio_folder}'.")
+        raise FileNotFoundError(f"No WAV audio files found in '{audio_folder}'.")
 
     features = np.vstack([extract_mel_spectrogram(path) for path in paths])
 
-    mean = np.load("feature_mean.npy")
-    std = np.load("feature_std.npy")
+    mean = np.load(MODEL_FEATURE_MEAN)
+    std = np.load(MODEL_FEATURE_STD)
     features = ((features - mean) / std)[..., np.newaxis]
 
     classes = np.load(MODEL_CLASSES, allow_pickle=True)
@@ -236,13 +258,15 @@ def record_audio(output_folder="RecordedFiles", split_seconds=5, duration_minute
 
         stream.stop_stream()
         stream.close()
+
+        sample_width = audio.get_sample_size(audio_format)
         audio.terminate()
 
         number_files = len(glob.glob(os.path.join(output_folder, "*.wav")))
         output_path = os.path.join(output_folder, f"MyTest{number_files + 1}.wav")
         with wave.open(output_path, "wb") as wav_file:
             wav_file.setnchannels(channels)
-            wav_file.setsampwidth(audio.get_sample_size(audio_format))
+            wav_file.setsampwidth(sample_width)
             wav_file.setframerate(rate)
             wav_file.writeframes(b"".join(frames))
 
@@ -292,7 +316,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Train or predict speech emotion.")
     parser.add_argument("command", choices=["train", "predict", "record"])
-    parser.add_argument("--dataset", default="Audio_Song_Actors_01-24")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET)
     parser.add_argument("--folder", default="TestFiles")
     parser.add_argument("--epochs", type=int, default=200)
     parser.add_argument("--duration", type=float, default=-1)

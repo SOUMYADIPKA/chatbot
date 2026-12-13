@@ -74,9 +74,11 @@ git checkout -b feature/your-feature-name
 
 ## Team Members
 
-- Soumyadip karan (Project Lead)
-- 4 additional team members
-
+- Aritro De (Project Leadm + Frontend Devloper)
+- soumyadip Karan (Full Stack)
+- subhadeep Mondal (Emotion Detactor)
+- nabandu Dey (UI\UX Design)
+- Anurag gupta (Backend Devloper)
 ## Questions?
 
 Ask in the team chat or create an issue in GitHub.
